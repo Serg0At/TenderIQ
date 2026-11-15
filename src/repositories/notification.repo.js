@@ -166,7 +166,14 @@ export default class NotificationRepository {
         't.estimated_value',
         't.currency',
         't.invitation_url',
-        'b.name as buyer_name'
+        'b.name as buyer_name',
+        // The classifier's names for the codes the tender states, its primary
+        // code first — never an inferred one (ADR 0006).
+        trx.raw(`(
+          select array_agg(c.name order by c.code = t.cpv_code desc, array_position(t.cpv_codes, c.code))
+          from cpv_classifier c
+          where c.code = t.cpv_code or c.code = any(t.cpv_codes)
+        ) as subject_names`)
       );
   }
 

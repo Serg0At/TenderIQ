@@ -399,6 +399,7 @@ const digestItems = (rows) => {
       estimatedValue: found ? row.estimated_value : payload.estimatedValue ?? null,
       currency: (found ? row.currency : null) ?? payload.currency ?? 'AMD',
       buyerName: (found ? row.buyer_name : null) ?? payload.buyerName ?? null,
+      subjectNames: (found ? row.subject_names : null) ?? payload.subjectNames ?? [],
       sourceUrl: (found ? row.invitation_url : null) ?? payload.sourceUrl ?? null,
       matchedSearches: [...searches],
     });

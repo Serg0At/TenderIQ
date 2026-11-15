@@ -43,18 +43,117 @@ export const money = (amount, currency = 'AMD') => {
   return `${n.toLocaleString('en-US', { maximumFractionDigits: 0 })} ${currency}`;
 };
 
-/** Absolute date plus a relative hint, because "in 3 days" is what gets acted on. */
-export const deadline = (value, now = new Date()) => {
+/**
+ * Alerts are written in Armenian, and every time is on the Yerevan clock.
+ *
+ * A supplier reads a deadline as the hour the buyer stated, and the buyer
+ * stated it in Yerevan time: «13:00 UTC» for a 17:00 deadline reads as four
+ * hours fewer than there are. Dates are day.month.year, the way Armenian
+ * documents write them. There is no per-user language: everyone who receives
+ * an alert works in Armenian procurement.
+ */
+const YEREVAN_CLOCK = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Asia/Yerevan',
+  day: '2-digit',
+  month: '2-digit',
+  year: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+});
+
+const yerevanParts = (value) => {
   if (!value) return null;
   const at = new Date(value);
   if (Number.isNaN(at.getTime())) return null;
+  const parts = YEREVAN_CLOCK.formatToParts(at);
+  const part = (t) => parts.find((p) => p.type === t)?.value;
+  return { at, date: `${part('day')}.${part('month')}.${part('year')}`, time: `${part('hour')}:${part('minute')}` };
+};
 
-  const iso = at.toISOString().slice(0, 16).replace('T', ' ');
-  const hours = Math.round((at.getTime() - now.getTime()) / 3_600_000);
+/** `23.11.2026`, the Yerevan calendar day — or null. */
+export const yerevanDay = (value) => yerevanParts(value)?.date ?? null;
 
-  if (hours < 0) return `${iso} UTC (passed)`;
-  if (hours < 48) return `${iso} UTC (in ${hours}h)`;
-  return `${iso} UTC (in ${Math.round(hours / 24)}d)`;
+/** `23.11.2026 17:00, Երևանի ժամով` — or null. */
+export const yerevanDateTime = (value) => {
+  const parts = yerevanParts(value);
+  return parts ? `${parts.date} ${parts.time}, Երևանի ժամով` : null;
+};
+
+/** Absolute date plus a relative hint, because "8 days left" is what gets acted on. */
+export const deadline = (value, now = new Date()) => {
+  const parts = yerevanParts(value);
+  if (!parts) return null;
+
+  const stamp = `${parts.date} ${parts.time}, Երևանի ժամով`;
+  const ms = parts.at.getTime() - now.getTime();
+  const hours = Math.round(ms / 3_600_000);
+
+  if (ms < 0) return `${stamp} (ժամկետն անցել է)`;
+  if (hours < 1) return `${stamp} (մնաց 1 ժամից պակաս)`;
+  if (hours < 48) return `${stamp} (մնաց ${hours} ժամ)`;
+  return `${stamp} (մնաց ${Math.round(hours / 24)} օր)`;
+};
+
+/**
+ * The words both channels put beside a tender's facts, so an email and a
+ * Telegram message of one alert label them the same.
+ */
+export const LABELS = {
+  buyer: 'Գնորդ',
+  subject: 'Առարկա',
+  reference: 'Ծածկագիր',
+  value: 'Նախահաշվային գին',
+  deadline: 'Վերջնաժամկետ',
+  remaining: 'Մնացել է',
+  pipeline: 'Ձեր հայտի փուլը',
+  changed: 'Փոփոխվել է',
+  matched: 'Որոնում',
+  openTender: 'Բացել տենդերը',
+  openDocument: 'Բացել փաստաթուղթը',
+  openTeam: 'Բացել թիմը',
+  openSubscription: 'Բացել բաժանորդագրությունը',
+};
+
+/** `72` → `72 ժամ`: what a reminder's `hoursRemaining` reads as. */
+export const hoursLeft = (hours) => `${hours} ժամ`;
+
+/** A pursuit's stage in words (`tracked_tender.status`); an unknown one prints as stored. */
+const PIPELINE_NAMES = {
+  considering: 'քննարկվում է',
+  preparing: 'պատրաստվում է',
+  submitted: 'ներկայացված է',
+  won: 'հաղթած',
+  lost: 'պարտված',
+  dropped: 'հրաժարված',
+};
+
+export const pipelineName = (status) => PIPELINE_NAMES[status] ?? status;
+
+/**
+ * What the tender buys, as one line — or null.
+ *
+ * The names are the national CPV classifier's for the codes the source
+ * states, never an inferred one: an alert line is read as a fact about the
+ * tender. It earns its place on e-auctions, whose titles are often the bare
+ * subject the buyer typed — «դեղորայքի», «թղթի» — and whose lot names are
+ * specifications, not names. The classifier's «թուղթ, A4 ֆորմատի» says what
+ * the title does not. At most three names are listed; the rest are counted.
+ */
+const SUBJECT_MAX_NAMES = 3;
+
+export const subjectLine = (names) => {
+  const seen = new Set();
+  const list = [];
+  for (const raw of names ?? []) {
+    const name = String(raw ?? '').trim();
+    if (!name || seen.has(name.toLowerCase())) continue;
+    seen.add(name.toLowerCase());
+    list.push(name);
+  }
+  if (!list.length) return null;
+  const shown = list.slice(0, SUBJECT_MAX_NAMES).join('; ');
+  return list.length > SUBJECT_MAX_NAMES ? `${shown} և ևս ${list.length - SUBJECT_MAX_NAMES}` : shown;
 };
 
 /**
@@ -100,32 +199,32 @@ export const appLink = (path) =>
  * is a spam-filter signal and is what some clients truncate first.
  */
 export const HEADINGS = {
-  'tender-match': { emoji: '🎯', label: 'New matching tender' },
-  amendment: { emoji: '✏️', label: 'Tender amended' },
-  reminder: { emoji: '⏰', label: 'Deadline approaching' },
+  'tender-match': { emoji: '🎯', label: 'Նոր համապատասխան տենդեր' },
+  amendment: { emoji: '✏️', label: 'Տենդերը փոփոխվել է' },
+  reminder: { emoji: '⏰', label: 'Վերջնաժամկետը մոտենում է' },
   // Distinct from `reminder` on purpose: a countdown fires only on a tender the
   // supplier said they are pursuing, so it deserves a heading that reads as
   // "your bid", not "a tender exists".
-  countdown: { emoji: '🚨', label: 'Bid deadline — you are pursuing this' },
-  expiry: { emoji: '⌛', label: 'Tender closing' },
+  countdown: { emoji: '🚨', label: 'Ձեր հայտի վերջնաժամկետը մոտենում է' },
+  expiry: { emoji: '⌛', label: 'Տենդերը փակվում է' },
   // Checked before `expiry` would ever be reached, and named in full: a vault
   // alert is about the company's own certificate, not about a tender closing,
   // and the two must not share a heading.
-  'vault-expiry': { emoji: '📄', label: 'Document expiring' },
-  'vault-expired': { emoji: '⛔', label: 'Document expired' },
+  'vault-expiry': { emoji: '📄', label: 'Փաստաթղթի ժամկետը լրանում է' },
+  'vault-expired': { emoji: '⛔', label: 'Փաստաթղթի ժամկետը լրացել է' },
   // Team announcements. Organization-wide by construction — delivery has no
   // per-recipient targeting — so each is worded as news about the company,
   // never as a message to one person.
-  'team-invitation': { emoji: '✉️', label: 'Team invitation sent' },
-  'team-role-changed': { emoji: '👥', label: 'Team role changed' },
-  'team-member-removed': { emoji: '🚪', label: 'Team member removed' },
-  'team-ownership-transferred': { emoji: '🔑', label: 'Ownership transferred' },
+  'team-invitation': { emoji: '✉️', label: 'Թիմի հրավեր է ուղարկվել' },
+  'team-role-changed': { emoji: '👥', label: 'Թիմի անդամի դերը փոխվել է' },
+  'team-member-removed': { emoji: '🚪', label: 'Թիմի անդամը հեռացվել է' },
+  'team-ownership-transferred': { emoji: '🔑', label: 'Սեփականատիրությունը փոխանցվել է' },
   // Subscription announcements, organization-wide for the same reason.
-  'subscription-ending': { emoji: '⏳', label: 'Subscription ending' },
-  'subscription-ended': { emoji: '🔒', label: 'Subscription ended' },
+  'subscription-ending': { emoji: '⏳', label: 'Բաժանորդագրությունն ավարտվում է' },
+  'subscription-ended': { emoji: '🔒', label: 'Բաժանորդագրությունն ավարտվել է' },
 };
 
-const FALLBACK_HEADING = { emoji: '🔔', label: 'Tender alert' };
+const FALLBACK_HEADING = { emoji: '🔔', label: 'Տենդերային ծանուցում' };
 
 /**
  * Longest key first, so a prefix match cannot be stolen by a shorter one.
@@ -187,13 +286,41 @@ export const matchedSearchesLine = (payload = {}, { markInferred = false } = {})
  * An addendum moves no field, so its line names only documents: an alert that
  * said a field changed when none did would teach people to stop reading them.
  */
+/**
+ * A changed field in words. `changedFields` holds the column names an
+ * amendment moved (`tender.repo.js#changedKeys` over `toRow`); a column with
+ * no entry here prints as stored rather than vanishing from the line.
+ */
+const FIELD_NAMES = {
+  title: 'վերնագիր',
+  description: 'նկարագրություն',
+  buyer_id: 'գնորդ',
+  reference_code: 'ծածկագիր',
+  cpv_code: 'CPV կոդ',
+  cpv_codes: 'CPV կոդեր',
+  procedure_type: 'ընթացակարգի տեսակ',
+  submission_channel: 'ներկայացման եղանակ',
+  goods_works_services: 'գնման տեսակ',
+  evaluation_method: 'գնահատման եղանակ',
+  submission_address: 'հայտի ներկայացման հասցե',
+  status: 'կարգավիճակ',
+  source_status: 'կարգավիճակ աղբյուրում',
+  estimated_value: 'նախահաշվային գին',
+  currency: 'արժույթ',
+  published_at: 'հրապարակման ամսաթիվ',
+  deadline_at: 'վերջնաժամկետ',
+  qna_deadline_at: 'պարզաբանումների վերջնաժամկետ',
+  auction_at: 'աճուրդի ժամ',
+  invitation_url: 'հրավերի հղում',
+};
+
 export const changeLine = (payload = {}) => {
   const docs = payload.documentChanges ?? {};
   const parts = [
-    ...(payload.changedFields ?? []),
-    ...(docs.added ?? []).map((name) => `new document: ${name}`),
-    ...(docs.replaced ?? []).map((name) => `replaced document: ${name}`),
-    ...(docs.removed ?? []).map((name) => `removed document: ${name}`),
+    ...(payload.changedFields ?? []).map((field) => FIELD_NAMES[field] ?? field),
+    ...(docs.added ?? []).map((name) => `նոր փաստաթուղթ՝ ${name}`),
+    ...(docs.replaced ?? []).map((name) => `փոխարինված փաստաթուղթ՝ ${name}`),
+    ...(docs.removed ?? []).map((name) => `հեռացված փաստաթուղթ՝ ${name}`),
   ];
   return parts.length ? parts.join(', ') : null;
 };
@@ -201,11 +328,11 @@ export const changeLine = (payload = {}) => {
 /**
  * A digest's heading, shared by every channel so a Telegram digest and an email
  * digest of the same morning say the same thing. `count` is the tenders listed.
+ * A noun after a numeral stays singular in Armenian, so there is no plural.
  */
-export const DIGEST_HEADING = { emoji: '📬', label: 'Daily digest' };
+export const DIGEST_HEADING = { emoji: '📬', label: 'Օրական ամփոփում' };
 
-export const digestTitle = (count) =>
-  `${DIGEST_HEADING.label}: ${count} new matching tender${count === 1 ? '' : 's'}`;
+export const digestTitle = (count) => `${DIGEST_HEADING.label}. ${count} նոր համապատասխան տենդեր`;
 
 /** The most tenders one digest lists; the rest are counted, never dropped. */
 export const DIGEST_MAX_LINES = 20;
@@ -220,12 +347,12 @@ export const TELEGRAM_MESSAGE_LIMIT = 4096;
 
 /**
  * An upper bound on what a renderer adds around a line's values: emoji,
- * labels, separators, newlines, the "Open tender" anchor text. Telegram's
- * renderer adds about 45; the slack is what lets its wording change without
+ * labels, separators, newlines, the «Բացել տենդերը» anchor text. Telegram's
+ * renderer adds about 55; the slack is what lets its wording change without
  * this file noticing. A renderer whose frame outgrows it is the one change
  * that can push a digest past the limit.
  */
-const LINE_FRAME = 64;
+const LINE_FRAME = 80;
 
 /** The heading and the "…and N more" line, with the same slack. */
 const DIGEST_FRAME = 160;
@@ -235,7 +362,7 @@ const DIGEST_FRAME = 160;
  * reach today (the longest stored title is 365), so they only ever bite on a
  * value that would otherwise take a fifth of the message.
  */
-const CLIP = { title: 400, buyer: 200, matched: 300 };
+const CLIP = { title: 400, buyer: 200, subject: 300, matched: 300 };
 
 const clip = (value, max) =>
   value && value.length > max ? `${value.slice(0, max - 1)}…` : value ?? null;
@@ -270,7 +397,7 @@ const deadlineMs = (item) => {
 
 const visibleLength = (line) =>
   LINE_FRAME +
-  [line.marker, line.title, line.buyer, line.budget, line.deadline, line.matched]
+  [line.marker, line.title, line.buyer, line.subject, line.budget, line.deadline, line.matched]
     .filter(Boolean)
     .reduce((sum, value) => sum + value.length, 0);
 
@@ -299,9 +426,10 @@ export const digestContent = (items, { now = new Date() } = {}) => {
 
   const ordered = [...biddable.sort(byDeadline), ...rest.sort(byDeadline)].map((item) => ({
     tenderId: item.tenderId,
-    title: clip(item.title ?? item.referenceCode ?? 'Untitled tender', CLIP.title),
+    title: clip(item.title ?? item.referenceCode ?? 'Անվերնագիր տենդեր', CLIP.title),
     marker: DIGEST_MARKERS[item.status] ?? null,
     buyer: clip(item.buyerName, CLIP.buyer),
+    subject: clip(subjectLine(item.subjectNames), CLIP.subject),
     budget: money(item.estimatedValue, item.currency ?? 'AMD'),
     deadline: deadline(item.deadlineAt, now),
     matched: clip(matchedSearchesLine({ matchedSearches: item.matchedSearches }, { markInferred: true }), CLIP.matched),
@@ -324,7 +452,7 @@ export const digestContent = (items, { now = new Date() } = {}) => {
     title: digestTitle(ordered.length),
     lines,
     more,
-    moreLine: more ? `…and ${more} more match${more === 1 ? '' : 'es'}` : null,
+    moreLine: more ? `…և ևս ${more} համապատասխան տենդեր` : null,
   };
 };
 
@@ -345,52 +473,49 @@ export const isTeamType = (type) => String(type ?? '').startsWith('team-');
  *
  * An invitation names the role and who sent it, never the address: a viewer's
  * linked chat receives this, and a viewer must never see an invited address.
+ *
+ * Names are never inflected. Armenian marks case and definiteness with a
+ * suffix whose form depends on how the name is pronounced, and a guessed
+ * suffix on someone's name is worse than a sentence built around it — so a
+ * name stands after its organization, or after a label.
  */
+const ROLE_NAMES = {
+  owner: 'սեփականատեր',
+  admin: 'ադմինիստրատոր',
+  coordinator: 'համակարգող',
+  viewer: 'դիտորդ',
+  consultant: 'խորհրդատու',
+};
+
+const roleName = (role) => ROLE_NAMES[role] ?? role ?? 'անդամ';
+
 export const teamAnnouncement = (type, payload = {}) => {
-  const org = payload.organizationName || 'the organization';
-  const name = payload.memberName || 'A member';
-  const role = payload.role || 'member';
+  const org = payload.organizationName || 'Կազմակերպություն';
+  const name = payload.memberName || 'Անդամ';
+  const role = roleName(payload.role);
 
   switch (type) {
     case 'team-invitation':
       return payload.invitedByName
-        ? `${payload.invitedByName} invited a new ${role} to join ${org}.`
-        : `A new ${role} has been invited to join ${org}.`;
+        ? `${org}․ նոր անդամ է հրավիրվել «${role}» դերով։ Հրավիրող՝ ${payload.invitedByName}։`
+        : `${org}․ նոր անդամ է հրավիրվել «${role}» դերով։`;
     case 'team-role-changed':
-      return `${name}'s role in ${org} has been changed to ${role}.`;
+      return `${org}․ անդամի դերը փոխվել է։ Անդամ՝ ${name}, նոր դեր՝ «${role}»։`;
     case 'team-member-removed':
-      return `${name} has been removed from ${org}.`;
+      return `${org}․ անդամը հեռացվել է կազմակերպությունից։ Անդամ՝ ${name}։`;
     case 'team-ownership-transferred':
-      return `Ownership of ${org} has passed from ${payload.previousOwnerName} to ${name}.`;
+      return `${org}․ սեփականատիրությունը փոխանցվել է։ Նախկին սեփականատեր՝ ${payload.previousOwnerName}, նոր սեփականատեր՝ ${name}։`;
     default:
-      return `The team at ${org} has changed.`;
+      return `${org}․ թիմի կազմը փոխվել է։`;
   }
 };
 
 /** True for organization-wide announcements about the organization's subscription. */
 export const isSubscriptionType = (type) => String(type ?? '').startsWith('subscription-');
 
-const PERIOD_NOUNS = { trial: 'trial', promo: 'promotional period', paid: 'subscription' };
-
-/**
- * A period's end on the Yerevan clock, where every member reads it: an end at
- * 22:00 UTC is the next morning there, and a date alone would put it a day early.
- */
-const yerevanTime = (value) => {
-  const at = new Date(value);
-  if (Number.isNaN(at.getTime())) return null;
-  const parts = new Intl.DateTimeFormat('en-GB', {
-    timeZone: 'Asia/Yerevan',
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-  }).formatToParts(at);
-  const part = (t) => parts.find((p) => p.type === t)?.value;
-  return `${part('day')} ${part('month')} ${part('year')} at ${part('hour')}:${part('minute')} Yerevan time`;
-};
+// Without their article: it is «ն» before a vowel («փորձաշրջանն ավարտվում»)
+// and «ը» before a consonant, so the sentence adds it.
+const PERIOD_NOUNS = { trial: 'փորձաշրջան', promo: 'ակցիոն ժամկետ', paid: 'բաժանորդագրություն' };
 
 /**
  * The sentences a subscription announcement says, shared by every channel.
@@ -398,25 +523,27 @@ const yerevanTime = (value) => {
  * Third person and about the company, like a team announcement: the plan, the
  * kind and the date, never a person. What follows the end is stated as a
  * condition, because the message outlives the sweep that wrote it — a code
- * redeemed the next day would make "is now on Free" false.
+ * redeemed the next day would make "is now on Free" false. The end is on the
+ * Yerevan clock, where every member reads it: an end at 22:00 UTC is the next
+ * morning there, and a date alone would put it a day early.
  */
 export const subscriptionAnnouncement = (type, payload = {}) => {
-  const org = payload.organizationName || 'The organization';
+  const org = payload.organizationName || 'Կազմակերպություն';
   const plan = payload.plan ? `${payload.plan.charAt(0).toUpperCase()}${payload.plan.slice(1)} ` : '';
-  const period = `${org}'s ${plan}${PERIOD_NOUNS[payload.periodKind] ?? 'subscription'}`;
-  const when = yerevanTime(payload.periodEnd);
+  const period = `${org}․ ${plan}${PERIOD_NOUNS[payload.periodKind] ?? 'բաժանորդագրություն'}`;
+  const when = yerevanDateTime(payload.periodEnd);
 
   switch (type) {
     case 'subscription-ending':
       return when
-        ? `${period} ends on ${when}. Unless another period follows it, the organization returns to the Free plan then.`
-        : `${period} ends soon. Unless another period follows it, the organization returns to the Free plan then.`;
+        ? `${period}ն ավարտվում է ${when}։ Եթե դրան նոր ժամկետ չհաջորդի, կազմակերպությունն այդ պահից կանցնի Free պլանի։`
+        : `${period}ը շուտով ավարտվում է։ Եթե դրան նոր ժամկետ չհաջորդի, կազմակերպությունն այդ պահից կանցնի Free պլանի։`;
     case 'subscription-ended':
       return when
-        ? `${period} ended on ${when}. Unless another period has started since, the organization is on the Free plan.`
-        : `${period} has ended. Unless another period has started since, the organization is on the Free plan.`;
+        ? `${period}ն ավարտվել է ${when}։ Եթե այդ ընթացքում նոր ժամկետ չի սկսվել, կազմակերպությունն այժմ Free պլանում է։`
+        : `${period}ն ավարտվել է։ Եթե այդ ընթացքում նոր ժամկետ չի սկսվել, կազմակերպությունն այժմ Free պլանում է։`;
     default:
-      return `${org}'s subscription has changed.`;
+      return `${org}․ բաժանորդագրությունը փոխվել է։`;
   }
 };
 
@@ -432,6 +559,12 @@ export default {
   changeLine,
   money,
   deadline,
+  yerevanDay,
+  yerevanDateTime,
+  LABELS,
+  hoursLeft,
+  pipelineName,
+  subjectLine,
   tenderLink,
   appLink,
   headingFor,

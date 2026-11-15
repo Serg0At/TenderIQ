@@ -2,6 +2,11 @@ import { escapeHtml } from '../../../utils/html.js';
 import {
   money,
   deadline,
+  yerevanDay,
+  LABELS,
+  hoursLeft,
+  pipelineName,
+  subjectLine,
   tenderLink,
   appLink,
   headingFor,
@@ -32,7 +37,7 @@ import {
  * this product cannot have.
  */
 
-/** `🎯 New matching tender` — Telegram renders both halves; a chat message is skimmed by its emoji. */
+/** `🎯 Նոր համապատասխան տենդեր` — Telegram renders both halves; a chat message is skimmed by its emoji. */
 const heading = (type) => {
   const { emoji, label } = headingFor(type);
   return `${emoji} ${label}`;
@@ -56,14 +61,14 @@ const formatVaultNotification = (notification, payload, lines, now) => {
   if (payload.validUntil) {
     const at = new Date(payload.validUntil);
     if (!Number.isNaN(at.getTime())) {
-      const iso = at.toISOString().slice(0, 10);
+      const day = yerevanDay(at);
       const days = Math.ceil((at.getTime() - now.getTime()) / 86_400_000);
-      facts.push(days <= 0 ? `⛔ Expired ${escapeHtml(iso)}` : `🗓 Valid until ${escapeHtml(iso)}`);
+      facts.push(days <= 0 ? `⛔ Ժամկետը լրացել է ${escapeHtml(day)}` : `🗓 Վավեր է մինչև ${escapeHtml(day)}`);
     }
   }
 
   if (payload.daysRemaining > 0) {
-    facts.push(`⏳ ${escapeHtml(`${payload.daysRemaining} day(s) left`)}`);
+    facts.push(`⏳ ${escapeHtml(`մնացել է ${payload.daysRemaining} օր`)}`);
   }
 
   if (facts.length) lines.push('', ...facts);
@@ -71,14 +76,14 @@ const formatVaultNotification = (notification, payload, lines, now) => {
   lines.push(
     '',
     notification.type === 'vault-expired'
-      ? '<i>This document can no longer be attached to a bid.</i>'
-      : '<i>Renew it before it lapses — an expired document cannot be attached to a bid.</i>'
+      ? '<i>Այս փաստաթուղթն այլևս հնարավոր չէ կցել հայտին։</i>'
+      : '<i>Թարմացրեք այն ժամկետի լրանալուց առաջ․ ժամկետանց փաստաթուղթը հնարավոր չէ կցել հայտին։</i>'
   );
 
   // Only when the product exists to link to. There is no source page to fall
   // back on here: this is the customer's own file, not a scraped one.
   const url = payload.documentId ? appLink(`/vault-documents/${payload.documentId}`) : null;
-  if (url) lines.push('', `<a href="${escapeHtml(url)}">Open document</a>`);
+  if (url) lines.push('', `<a href="${escapeHtml(url)}">${escapeHtml(LABELS.openDocument)}</a>`);
 
   return lines.join('\n');
 };
@@ -110,7 +115,7 @@ export const formatNotification = (notification, { now = new Date() } = {}) => {
   if (isTeamType(notification.type)) {
     lines.push(escapeHtml(teamAnnouncement(notification.type, payload)));
     const url = appLink('/organization/members');
-    if (url) lines.push('', `<a href="${escapeHtml(url)}">Open team</a>`);
+    if (url) lines.push('', `<a href="${escapeHtml(url)}">${escapeHtml(LABELS.openTeam)}</a>`);
     return lines.join('\n');
   }
 
@@ -118,7 +123,7 @@ export const formatNotification = (notification, { now = new Date() } = {}) => {
   if (isSubscriptionType(notification.type)) {
     lines.push(escapeHtml(subscriptionAnnouncement(notification.type, payload)));
     const url = appLink('/organization/subscription');
-    if (url) lines.push('', `<a href="${escapeHtml(url)}">Open subscription</a>`);
+    if (url) lines.push('', `<a href="${escapeHtml(url)}">${escapeHtml(LABELS.openSubscription)}</a>`);
     return lines.join('\n');
   }
 
@@ -126,6 +131,8 @@ export const formatNotification = (notification, { now = new Date() } = {}) => {
 
   const facts = [];
   if (payload.buyerName) facts.push(`🏛 ${escapeHtml(payload.buyerName)}`);
+  const subject = subjectLine(payload.subjectNames);
+  if (subject) facts.push(`📦 ${escapeHtml(subject)}`);
   if (payload.referenceCode) facts.push(`🔖 <code>${escapeHtml(payload.referenceCode)}</code>`);
 
   const value = money(payload.estimatedValue, payload.currency ?? 'AMD');
@@ -135,26 +142,26 @@ export const formatNotification = (notification, { now = new Date() } = {}) => {
   if (due) facts.push(`🗓 ${escapeHtml(due)}`);
   // The reminder worker computes this against the threshold it fired at, which
   // is more precise than re-deriving it from the deadline at send time.
-  if (payload.hoursRemaining) facts.push(`⏳ ${escapeHtml(`${payload.hoursRemaining}h remaining`)}`);
+  if (payload.hoursRemaining) facts.push(`⏳ ${escapeHtml(`${LABELS.remaining} ${hoursLeft(payload.hoursRemaining)}`)}`);
 
   // The pipeline stage, on countdowns and on an amendment to a tracked tender.
   // "still considering" three hours out is a different message from
   // "preparing", and it is the whole reason the countdown is separate from the
   // matched reminder. Must be pushed BEFORE `facts`
   // is spread into `lines` — after it, the array is already copied.
-  if (payload.pipelineStatus) facts.push(`📋 ${escapeHtml(payload.pipelineStatus)}`);
+  if (payload.pipelineStatus) facts.push(`📋 ${escapeHtml(`${LABELS.pipeline}՝ ${pipelineName(payload.pipelineStatus)}`)}`);
 
   if (facts.length) lines.push('', ...facts);
 
   // Amendments carry what moved — a re-notification with no "what changed" is
   // indistinguishable from a duplicate, which is how people learn to ignore.
   const changed = notification.type === 'amendment' ? changeLine(payload) : null;
-  if (changed) lines.push('', `<b>Changed:</b> ${escapeHtml(changed)}`);
+  if (changed) lines.push('', `<b>${escapeHtml(LABELS.changed)}՝</b> ${escapeHtml(changed)}`);
 
   // Which of the organization's saved searches this is for, so a supplier with
   // several can tell "IT hardware" apart from "Road works" without opening it.
   const matched = matchedSearchesLine(payload);
-  if (matched) lines.push('', `<b>Matched:</b> ${escapeHtml(matched)}`);
+  if (matched) lines.push('', `<b>${escapeHtml(LABELS.matched)}՝</b> ${escapeHtml(matched)}`);
 
   // Why this matched, so a noisy profile can be recognised and narrowed.
   if (payload.reasons?.length) {
@@ -164,7 +171,7 @@ export const formatNotification = (notification, { now = new Date() } = {}) => {
   const link = tenderLink(payload, notification.tender_id);
   // The URL goes in an href attribute, where a raw quote or angle bracket would
   // break out of the tag — so it is escaped like any other untrusted value.
-  if (link) lines.push('', `<a href="${escapeHtml(link)}">Open tender</a>`);
+  if (link) lines.push('', `<a href="${escapeHtml(link)}">${escapeHtml(LABELS.openTender)}</a>`);
 
   return lines.join('\n');
 };
@@ -184,13 +191,14 @@ export const formatDigest = (digest) => {
     const marker = line.marker ? ` · <i>${escapeHtml(line.marker)}</i>` : '';
     out.push('', `<b>${escapeHtml(line.title)}</b>${marker}`);
     if (line.buyer) out.push(`🏛 ${escapeHtml(line.buyer)}`);
+    if (line.subject) out.push(`📦 ${escapeHtml(line.subject)}`);
     const facts = [
       line.budget ? `💰 ${escapeHtml(line.budget)}` : null,
       line.deadline ? `🗓 ${escapeHtml(line.deadline)}` : null,
     ].filter(Boolean);
     if (facts.length) out.push(facts.join(' · '));
-    if (line.matched) out.push(`<b>Matched:</b> ${escapeHtml(line.matched)}`);
-    if (line.link) out.push(`<a href="${escapeHtml(line.link)}">Open tender</a>`);
+    if (line.matched) out.push(`<b>${escapeHtml(LABELS.matched)}՝</b> ${escapeHtml(line.matched)}`);
+    if (line.link) out.push(`<a href="${escapeHtml(line.link)}">${escapeHtml(LABELS.openTender)}</a>`);
   }
   if (digest.moreLine) out.push('', `<i>${escapeHtml(digest.moreLine)}</i>`);
   return out.join('\n');
@@ -199,22 +207,22 @@ export const formatDigest = (digest) => {
 /** Sent to the chat once a link is confirmed, so the user sees it worked. */
 export const linkConfirmation = (organizationName) =>
   [
-    '<b>✅ Alerts connected</b>',
+    '<b>✅ Ծանուցումները միացված են</b>',
     '',
-    `This chat will now receive tender alerts for ${escapeHtml(organizationName)}.`,
+    `Այս չաթն այսուհետ կստանա տենդերային ծանուցումներ։ Կազմակերպություն՝ ${escapeHtml(organizationName)}։`,
     '',
-    'Send /stop at any time to disconnect.',
+    'Անջատելու համար ցանկացած պահի ուղարկեք /stop։',
   ].join('\n');
 
 export const linkRejected = (reason) =>
-  [`<b>⚠️ Could not connect</b>`, '', escapeHtml(reason)].join('\n');
+  [`<b>⚠️ Չհաջողվեց միացնել</b>`, '', escapeHtml(reason)].join('\n');
 
 export const stopConfirmation = () =>
   [
-    '<b>Disconnected</b>',
+    '<b>Անջատված է</b>',
     '',
-    'This chat will no longer receive tender alerts.',
-    'Use the connect link in Tendra to reconnect.',
+    'Այս չաթն այլևս տենդերային ծանուցումներ չի ստանա։',
+    'Կրկին միացնելու համար օգտագործեք Tendra-ի միացման հղումը։',
   ].join('\n');
 
 // `escapeHtml` and `tenderLink` are deliberately not re-exported: they moved to

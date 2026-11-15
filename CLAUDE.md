@@ -951,7 +951,7 @@ decision that has already been made.
   codes on an open tender whose kind passes, it queues `TenderIngested` again
   (`CpvCodingService.queueRematch`, `match-{id}-cpv-…`), as ticket 25 does, and
   `notifications_dedupe_uq` keeps it to one alert. A search whose CPV hit rests on an inferred
-  code alone says `(inferred CPV)` (`libs/cpv.js#INFERRED_CPV_MARK`): in its reason (instant
+  code alone says `(ենթադրյալ CPV)` (`libs/cpv.js#INFERRED_CPV_MARK`): in its reason (instant
   alerts render it) and through `matchedSearches[].inferredCpv` (the digest line marks the
   search). A stated hit always wins and is never marked.
 - **Still no writer:** `contracts`, `invoices`, `audit_logs` — phase 5/6, and `invoices` perhaps
@@ -980,6 +980,17 @@ decision that has already been made.
   before they could log in, so a second confirmation mail is theatre — and theatre that fails
   silently when it lands in a spam folder. A *shared* address (`alerts@company.am`) has no verified
   owner and would still need the token flow.
+- **Alerts are written in Armenian, on the Yerevan clock** (2026-11-15, after the first live
+  digest). Every word a Telegram message or alert email adds around the tender's own text —
+  headings, labels, team and subscription sentences, match reasons, changed-field names — is
+  Armenian, and lives in `libs/adapters/channel/notification.present.js` (`LABELS`, `HEADINGS`)
+  so both channels say the same thing. There is no per-user language. Times are Yerevan wall
+  clock, `23.11.2026 17:00, Երևանի ժամով`: buyers state deadlines in it, and «13:00 UTC» read
+  a 17:00 deadline as four hours short. Names are never inflected — a guessed Armenian suffix on
+  someone's name is worse than a sentence built around it. Auth mail and API error messages are
+  still English. A tender line also carries **Առարկա**: the CPV classifier's names for the codes
+  the source *states* (never an inferred one), because a third of e-auction titles are the bare
+  subject the buyer typed («դեղորայքի», «թղթի») and their lot names are specifications.
 - **Alert mail goes through the same port as auth mail** (`libs/adapters/email/`), so there is no
   second SMTP client to get STARTTLS wrong. There is deliberately no `channel/email.js` beside
   `channel/telegram.js`: the email channel is a formatter plus a policy, and the transport is

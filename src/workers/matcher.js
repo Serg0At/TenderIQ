@@ -111,6 +111,13 @@ export const handleTenderMatched = async (job) => {
         // back to `tenders` to say who the buyer is would couple transport to
         // the schema, and the payload is already the notification's contract.
         buyerName: tender.buyer_name ?? null,
+        // What the tender buys, in the national classifier's words, for the
+        // codes the source states — never an inferred one (ADR 0006). An
+        // e-auction's title is often the bare subject («դեղորայքի»), and
+        // this is the line that says what it is.
+        subjectNames: [tender.cpv_code, ...(tender.cpv_codes ?? [])]
+          .map((code) => tender.cpv_names?.get(code))
+          .filter(Boolean),
         sourceUrl: tender.invitation_url ?? null,
         // The best match's, kept at the top level so a reader written before
         // `matchedSearches` existed still finds them.

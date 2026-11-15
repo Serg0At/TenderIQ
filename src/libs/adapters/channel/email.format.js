@@ -3,6 +3,11 @@ import { layout, paragraph } from '../email/email.format.js';
 import {
   money,
   deadline,
+  yerevanDay,
+  LABELS,
+  hoursLeft,
+  pipelineName,
+  subjectLine,
   tenderLink,
   appLink,
   headingFor,
@@ -48,7 +53,7 @@ const subjectFor = (notification, payload) => {
     payload.title || payload.filename || payload.kind || payload.organizationName || null;
   if (!subject) return label;
 
-  const full = `${label}: ${subject}`;
+  const full = `${label}՝ ${subject}`;
   // Truncated on a character count rather than left to the client, so the cut
   // is visible as an ellipsis instead of looking like the sentence ended.
   return full.length <= SUBJECT_MAX ? full : `${full.slice(0, SUBJECT_MAX - 1)}…`;
@@ -68,7 +73,11 @@ const button = (url, text) =>
  * link is the recipient pressing the spam button — which costs the sending
  * domain's reputation and takes every other customer's alerts down with it.
  */
-const WHY = 'You are receiving this because tender alerts are switched on for your Tendra account.';
+const WHY = 'Դուք ստանում եք այս նամակը, քանի որ ձեր Tendra հաշվում տենդերային ծանուցումները միացված են։';
+
+const STOP = 'Դադարեցնել այս նամակները';
+
+const MANAGE = 'Դրանք կարող եք կարգավորել Tendra-ի «Ինտեգրումներ» բաժնում։';
 
 /**
  * The visible unsubscribe line, not just the header.
@@ -85,13 +94,13 @@ const WHY = 'You are receiving this because tender alerts are switched on for yo
  */
 const footer = (unsubscribeUrl) =>
   unsubscribeUrl
-    ? `${WHY}\n\nStop these emails: ${unsubscribeUrl}`
-    : `${WHY} Manage them in Tendra under Integrations.`;
+    ? `${WHY}\n\n${STOP}՝ ${unsubscribeUrl}`
+    : `${WHY} ${MANAGE}`;
 
 const footerHtml = (unsubscribeUrl) => {
   const body = unsubscribeUrl
-    ? `${escapeHtml(WHY)} <a href="${escapeHtml(unsubscribeUrl)}" style="color:#6b7280">Stop these emails</a>.`
-    : `${escapeHtml(WHY)} Manage them in Tendra under Integrations.`;
+    ? `${escapeHtml(WHY)} <a href="${escapeHtml(unsubscribeUrl)}" style="color:#6b7280">${escapeHtml(STOP)}</a>։`
+    : `${escapeHtml(WHY)} ${escapeHtml(MANAGE)}`;
   return `<p style="margin:24px 0 0;padding-top:16px;border-top:1px solid #e5e7eb;font-size:12px;color:#6b7280">${body}</p>`;
 };
 
@@ -106,28 +115,28 @@ const vaultBody = (notification, payload, now) => {
   const lines = [];
 
   if (payload.kind && payload.filename) {
-    facts.push(['Type', payload.kind]);
+    facts.push(['Տեսակ', payload.kind]);
   }
 
   if (payload.validUntil) {
     const at = new Date(payload.validUntil);
     if (!Number.isNaN(at.getTime())) {
-      const iso = at.toISOString().slice(0, 10);
+      const day = yerevanDay(at);
       const days = Math.ceil((at.getTime() - now.getTime()) / 86_400_000);
-      facts.push(days <= 0 ? ['Expired', iso] : ['Valid until', iso]);
+      facts.push(days <= 0 ? ['Ժամկետը լրացել է', day] : ['Վավեր է մինչև', day]);
     }
   }
 
-  if (payload.daysRemaining > 0) facts.push(['Remaining', `${payload.daysRemaining} day(s)`]);
+  if (payload.daysRemaining > 0) facts.push([LABELS.remaining, `${payload.daysRemaining} օր`]);
 
   const advice =
     notification.type === 'vault-expired'
-      ? 'This document can no longer be attached to a bid.'
-      : 'Renew it before it lapses — an expired document cannot be attached to a bid.';
+      ? 'Այս փաստաթուղթն այլևս հնարավոր չէ կցել հայտին։'
+      : 'Թարմացրեք այն ժամկետի լրանալուց առաջ․ ժամկետանց փաստաթուղթը հնարավոր չէ կցել հայտին։';
 
   const label = payload.filename || payload.kind;
   if (label) lines.push(label);
-  if (facts.length) lines.push('', ...facts.map(([k, v]) => `${k}: ${v}`));
+  if (facts.length) lines.push('', ...facts.map(([k, v]) => `${k}՝ ${v}`));
   lines.push('', advice);
 
   // No source page to fall back on here: this is the customer's own file, not a
@@ -141,7 +150,7 @@ const vaultBody = (notification, payload, now) => {
       label ? paragraph(label) : '',
       ...facts.map(([k, v]) => fact(k, v)),
       paragraph(advice),
-      url ? button(url, 'Open document') : '',
+      url ? button(url, LABELS.openDocument) : '',
     ]
       .filter(Boolean)
       .join('\n'),
@@ -154,7 +163,7 @@ const teamBody = (notification, payload) => {
   const url = appLink('/organization/members');
   return {
     text: url ? `${sentence}\n\n${url}` : sentence,
-    html: [paragraph(sentence), url ? button(url, 'Open team') : ''].filter(Boolean).join('\n'),
+    html: [paragraph(sentence), url ? button(url, LABELS.openTeam) : ''].filter(Boolean).join('\n'),
   };
 };
 
@@ -164,26 +173,28 @@ const subscriptionBody = (notification, payload) => {
   const url = appLink('/organization/subscription');
   return {
     text: url ? `${sentence}\n\n${url}` : sentence,
-    html: [paragraph(sentence), url ? button(url, 'Open subscription') : ''].filter(Boolean).join('\n'),
+    html: [paragraph(sentence), url ? button(url, LABELS.openSubscription) : ''].filter(Boolean).join('\n'),
   };
 };
 
 const tenderBody = (notification, payload, now) => {
   const facts = [];
-  if (payload.buyerName) facts.push(['Buyer', payload.buyerName]);
-  if (payload.referenceCode) facts.push(['Reference', payload.referenceCode]);
+  if (payload.buyerName) facts.push([LABELS.buyer, payload.buyerName]);
+  const subject = subjectLine(payload.subjectNames);
+  if (subject) facts.push([LABELS.subject, subject]);
+  if (payload.referenceCode) facts.push([LABELS.reference, payload.referenceCode]);
 
   const value = money(payload.estimatedValue, payload.currency ?? 'AMD');
-  if (value) facts.push(['Estimated value', value]);
+  if (value) facts.push([LABELS.value, value]);
 
   const due = deadline(payload.deadlineAt, now);
-  if (due) facts.push(['Deadline', due]);
+  if (due) facts.push([LABELS.deadline, due]);
   // Computed by the reminder worker against the threshold it fired at, which is
   // more precise than re-deriving it from the deadline at send time.
-  if (payload.hoursRemaining) facts.push(['Remaining', `${payload.hoursRemaining}h`]);
+  if (payload.hoursRemaining) facts.push([LABELS.remaining, hoursLeft(payload.hoursRemaining)]);
   // The pipeline stage, on countdowns and on an amendment to a tracked tender.
   // "still considering" three hours out is a different message from "preparing".
-  if (payload.pipelineStatus) facts.push(['Your pipeline status', payload.pipelineStatus]);
+  if (payload.pipelineStatus) facts.push([LABELS.pipeline, pipelineName(payload.pipelineStatus)]);
 
   const lines = [];
   const html = [];
@@ -196,7 +207,7 @@ const tenderBody = (notification, payload, now) => {
   }
 
   if (facts.length) {
-    lines.push('', ...facts.map(([k, v]) => `${k}: ${v}`));
+    lines.push('', ...facts.map(([k, v]) => `${k}՝ ${v}`));
     html.push(...facts.map(([k, v]) => fact(k, v)));
   }
 
@@ -204,9 +215,9 @@ const tenderBody = (notification, payload, now) => {
   // which is how people learn to ignore the whole stream.
   const changed = notification.type === 'amendment' ? changeLine(payload) : null;
   if (changed) {
-    lines.push('', `Changed: ${changed}`);
+    lines.push('', `${LABELS.changed}՝ ${changed}`);
     html.push(
-      `<p style="margin:16px 0 0;font-size:14px"><strong>Changed:</strong> ${escapeHtml(changed)}</p>`
+      `<p style="margin:16px 0 0;font-size:14px"><strong>${escapeHtml(LABELS.changed)}՝</strong> ${escapeHtml(changed)}</p>`
     );
   }
 
@@ -214,9 +225,9 @@ const tenderBody = (notification, payload, now) => {
   // several can tell "IT hardware" apart from "Road works" without opening it.
   const matched = matchedSearchesLine(payload);
   if (matched) {
-    lines.push('', `Matched: ${matched}`);
+    lines.push('', `${LABELS.matched}՝ ${matched}`);
     html.push(
-      `<p style="margin:16px 0 0;font-size:14px"><strong>Matched:</strong> ${escapeHtml(matched)}</p>`
+      `<p style="margin:16px 0 0;font-size:14px"><strong>${escapeHtml(LABELS.matched)}՝</strong> ${escapeHtml(matched)}</p>`
     );
   }
 
@@ -232,7 +243,7 @@ const tenderBody = (notification, payload, now) => {
   const url = tenderLink(payload, notification.tender_id);
   if (url) {
     lines.push('', url);
-    html.push(button(url, 'Open tender'));
+    html.push(button(url, LABELS.openTender));
   }
 
   return { text: lines.join('\n'), html: html.join('\n') };
@@ -275,14 +286,15 @@ export const formatDigest = (digest, { unsubscribeUrl = null } = {}) => {
 
   for (const line of digest.lines) {
     const facts = [
-      line.buyer ? ['Buyer', line.buyer] : null,
-      line.budget ? ['Budget', line.budget] : null,
-      line.deadline ? ['Deadline', line.deadline] : null,
-      line.matched ? ['Matched', line.matched] : null,
+      line.buyer ? [LABELS.buyer, line.buyer] : null,
+      line.subject ? [LABELS.subject, line.subject] : null,
+      line.budget ? [LABELS.value, line.budget] : null,
+      line.deadline ? [LABELS.deadline, line.deadline] : null,
+      line.matched ? [LABELS.matched, line.matched] : null,
     ].filter(Boolean);
 
     text.push('', line.marker ? `${line.title} — ${line.marker}` : line.title);
-    text.push(...facts.map(([k, v]) => `${k}: ${v}`));
+    text.push(...facts.map(([k, v]) => `${k}՝ ${v}`));
     if (line.link) text.push(line.link);
 
     const marker = line.marker
@@ -294,7 +306,7 @@ export const formatDigest = (digest, { unsubscribeUrl = null } = {}) => {
     html.push(...facts.map(([k, v]) => fact(k, v)));
     if (line.link) {
       html.push(
-        `<p style="margin:0;font-size:14px"><a href="${escapeHtml(line.link)}" style="color:#1a56db">Open tender</a></p>`
+        `<p style="margin:0;font-size:14px"><a href="${escapeHtml(line.link)}" style="color:#1a56db">${escapeHtml(LABELS.openTender)}</a></p>`
       );
     }
   }

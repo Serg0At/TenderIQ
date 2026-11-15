@@ -1353,8 +1353,8 @@ tender's `version` and never raises an amendment. Saved-search alerts, `filter[c
 `filter[field]` and relevance read a lot's inferred code like a stated one, but only for the
 purchase kinds the server has switched on, one kind at a time once its accuracy is measured
 (none by default). A paper tender's kind is read from its procedure code when the source labels
-none. An alert that matched only through an inferred code says `(inferred CPV)` in its
-`reasons`, and the search's entry in `matchedSearches` carries `inferredCpv: true`. No price
+none. An alert that matched only through an inferred code says `(ենթադրյալ CPV)` in its
+`reasons` (reasons are Armenian text, written for the alert, not codes to branch on), and the search's entry in `matchedSearches` carries `inferredCpv: true`. No price
 benchmark, profile or competitor figure ever reads an inferred code.
 
 **Documents and their files.** Each document is an archive the tender published, newest first: a

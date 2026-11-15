@@ -86,7 +86,7 @@ export const closeness = (a, b) => {
  * alert's reasons and in a digest line (cpv-inference ticket 05). One string,
  * so the matcher that writes it and the renderers that show it cannot drift.
  */
-export const INFERRED_CPV_MARK = '(inferred CPV)';
+export const INFERRED_CPV_MARK = '(ենթադրյալ CPV)';
 
 /**
  * Whether a tender's inferred lot codes count: its purchase kind (the gate's

@@ -158,7 +158,7 @@ const handleStart = async ({ chatId, chatType, token }) => {
     await telegram.sendMessage({
       chatId,
       text: linkRejected(
-        'Alerts are delivered to personal chats only. Open the connect link in your own chat with this bot — your link is still valid.'
+        'Ծանուցումները ուղարկվում են միայն անձնական չաթերին։ Բացեք միացման հղումը այս բոտի հետ ձեր անձնական չաթում․ հղումը դեռ վավեր է։'
       ),
     });
     return { action: 'start', result: 'not_private' };
@@ -167,7 +167,7 @@ const handleStart = async ({ chatId, chatType, token }) => {
   if (!token) {
     await telegram.sendMessage({
       chatId,
-      text: linkRejected('Open the connect link from Tendra to link this chat.'),
+      text: linkRejected('Այս չաթը միացնելու համար բացեք Tendra-ի միացման հղումը։'),
     });
     return { action: 'start', result: 'no_token' };
   }
@@ -180,7 +180,7 @@ const handleStart = async ({ chatId, chatType, token }) => {
   if (!pending) {
     await telegram.sendMessage({
       chatId,
-      text: linkRejected('That link is not valid. Generate a new one in Tendra.'),
+      text: linkRejected('Հղումը վավեր չէ։ Ստեղծեք նորը Tendra-ում։'),
     });
     return { action: 'start', result: 'unknown_token' };
   }
@@ -188,7 +188,7 @@ const handleStart = async ({ chatId, chatType, token }) => {
   if (pending.token_expires_at && new Date(pending.token_expires_at) < new Date()) {
     await telegram.sendMessage({
       chatId,
-      text: linkRejected('That link has expired. Generate a new one in Tendra.'),
+      text: linkRejected('Հղման ժամկետը լրացել է։ Ստեղծեք նորը Tendra-ում։'),
     });
     return { action: 'start', result: 'expired_token' };
   }
@@ -196,14 +196,14 @@ const handleStart = async ({ chatId, chatType, token }) => {
   const confirmed = await subscriptions.confirm({ token, address: chatId });
   if (!confirmed) {
     // Lost the race with a concurrent redemption of the same token.
-    await telegram.sendMessage({ chatId, text: linkRejected('That link was already used.') });
+    await telegram.sendMessage({ chatId, text: linkRejected('Այս հղումն արդեն օգտագործվել է։') });
     return { action: 'start', result: 'already_used' };
   }
 
   const org = await organizations.findById(confirmed.organization_id);
   await telegram.sendMessage({
     chatId,
-    text: linkConfirmation(org?.name ?? 'your organization'),
+    text: linkConfirmation(org?.name ?? 'ձեր կազմակերպությունը'),
   });
 
   logger.info(`[telegram] chat linked to org ${confirmed.organization_id}`);
@@ -264,12 +264,12 @@ export const handleUpdate = async (update) => {
     await telegram.sendMessage({
       chatId,
       text: [
-        '<b>Tendra alerts</b>',
+        '<b>Tendra ծանուցումներ</b>',
         '',
-        'This bot delivers tender alerts from Tendra.',
-        'Open the connect link in Tendra to link this chat.',
+        'Այս բոտը ուղարկում է Tendra-ի տենդերային ծանուցումները։',
+        'Այս չաթը միացնելու համար բացեք Tendra-ի միացման հղումը։',
         '',
-        '/stop — disconnect this chat',
+        '/stop — անջատել այս չաթը',
       ].join('\n'),
     });
     return { action: 'help' };

@@ -95,7 +95,7 @@ export const scoreMatch = (tender, profile, { inferredKinds = [] } = {}) => {
   let score = 0;
   if (cpv.hit) {
     score += cpv.exact ? 0.7 : 0.5;
-    const reason = cpv.exact ? 'exact CPV match' : 'CPV family match';
+    const reason = cpv.exact ? 'CPV կոդի ճշգրիտ համընկնում' : 'CPV խմբի համընկնում';
     reasons.push(cpv.inferred ? `${reason} ${INFERRED_CPV_MARK}` : reason);
   }
   if (keyword.hit) {
@@ -104,7 +104,7 @@ export const scoreMatch = (tender, profile, { inferredKinds = [] } = {}) => {
     // Scoring it below the threshold made those profiles silently dead.
     // Diminishing after the first: three hits is not three times as relevant.
     score += Math.min(0.5 + 0.05 * (keyword.hits.length - 1), 0.65);
-    reasons.push(`keyword: ${keyword.hits.slice(0, 3).join(', ')}`);
+    reasons.push(`բանալի բառ՝ ${keyword.hits.slice(0, 3).join(', ')}`);
   }
 
   return { matched: true, score: Math.min(Number(score.toFixed(2)), 1), reasons, inferredCpv: cpv.inferred };
